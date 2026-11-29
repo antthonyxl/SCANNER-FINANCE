@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Scanner - FinanceFlow</title>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #0b0f19;
+        color: #f8fafc;
+        font-family: system-ui, -apple-system, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100dvh;
+        padding: 20px;
+        text-align: center;
+      }
+      .brand { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+      .brand span { color: #9e9eff; }
+      p { margin: 0 0 18px; font-size: 14px; color: #94a3b8; max-width: 360px; }
+      #reader {
+        width: 100%;
+        max-width: 380px;
+        border-radius: 16px;
+        overflow: hidden;
+        background: #111827;
+        border: 2px solid #5b5bf7;
+      }
+      button {
+        margin-top: 20px;
+        padding: 12px 22px;
+        border: 0;
+        border-radius: 10px;
+        background: #334155;
+        color: #fff;
+        font: 600 14px inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="brand">◒ <span>Finance</span>Flow</div>
+    <p id="status">Iniciando câmera traseira em modo scanner…</p>
+    <div id="reader"></div>
+    <button type="button" onclick="returnToApp('')">Cancelar</button>
+
+    <script>
+      const params = new URLSearchParams(location.search);
+      const returnUrl = params.get("return") || "";
+      const statusEl = document.getElementById("status");
+      let finished = false;
+
+      function returnToApp(code) {
+        if (finished) return;
+        finished = true;
+
+        if (window.opener && code) {
+          try {
+            window.opener.postMessage({ type: "FF_BARCODE_SCANNED", code }, "*");
+            window.close();
+            return;
+          } catch (e) {}
+        }
+
+        if (returnUrl) {
+          const url = new URL(returnUrl);
+          if (code) url.searchParams.set("ean", code);
+          location.replace(url.toString());
+        } else if (window.opener) {
+          window.close();
+        }
+      }
+
+      const qr = new Html5Qrcode("reader", {
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+        verbose: false,
+      });
+
+      const formats = typeof Html5QrcodeSupportedFormats !== "undefined"
+        ? [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+          ]
+        : undefined;
+
+      qr.start(
+        { facingMode: "environment" },
+        { fps: 15, qrbox: { width: 260, height: 130 }, formatsToSupport: formats },
+        (decodedText) => {
+          const clean = String(decodedText || "").replace(/\D/g, "");
+          if (!clean) return;
+          if (navigator.vibrate) navigator.vibrate(100);
+          statusEl.textContent = "Código lido: " + clean;
+          qr.stop().catch(() => {}).finally(() => returnToApp(clean));
+        },
+        () => {}
+      )
+      .then(() => {
+        statusEl.textContent = "Aponte a câmera para o código de barras.";
+      })
+      .catch((err) => {
+        statusEl.textContent = "Erro ao abrir câmera: " + (err && err.message ? err.message : err);
+      });
+    </script>
+  </body>
+</html>

@@ -6,8 +6,8 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
     />
-    <title>Scanner - FinanceFlow</title>
-    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <title>Scanner Quagga2 - FinanceFlow</title>
+    <script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.8.4/dist/quagga.min.js"></script>
     <style>
       * {
         box-sizing: border-box;
@@ -48,26 +48,40 @@
         max-width: 640px;
         line-height: 1.4;
       }
-      #reader {
+      #scannerStage {
+        position: relative;
         width: 100%;
         max-width: 680px;
+        height: 58dvh;
+        min-height: 250px;
         border-radius: 16px;
         overflow: hidden;
         background: #111827;
         border: 2px solid #5b5bf7;
       }
-      #reader video {
-        width: 100% !important;
-        height: auto !important;
-        max-height: 68dvh;
-        object-fit: cover;
-        border-radius: 14px;
-      }
-      body.wide-frame #reader {
+      body.wide-frame #scannerStage {
         max-width: 100%;
+        height: 72dvh;
       }
-      body.wide-frame #reader video {
-        max-height: 78dvh;
+      #scannerStage video,
+      #scannerStage canvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: cover;
+      }
+      .aim-guide {
+        position: absolute;
+        inset: 50% auto auto 50%;
+        transform: translate(-50%, -50%);
+        width: 86%;
+        height: 34%;
+        border: 2px dashed rgba(158, 158, 255, 0.85);
+        border-radius: 10px;
+        pointer-events: none;
+        box-shadow: 0 0 0 9999px rgba(11, 15, 25, 0.35);
       }
       .actions {
         display: flex;
@@ -129,8 +143,11 @@
         ↔ Área ampla
       </button>
     </div>
-    <p id="status">Iniciando câmera…</p>
-    <div id="reader"></div>
+    <p id="status">Iniciando leitor Quagga2…</p>
+
+    <div id="scannerStage">
+      <div class="aim-guide"></div>
+    </div>
 
     <div class="actions">
       <button
@@ -165,6 +182,7 @@
 
       let finished = false;
       let torchOn = false;
+      let videoTrack = null;
       let candidateCode = "";
       let candidateHits = 0;
 
@@ -189,12 +207,10 @@
         const digits = String(rawText || "").replace(/\D/g, "");
         if (!digits) return "";
 
-        // Se vier exatamente com tamanho GTIN válido, confere o dígito verificador
         if ([8, 12, 13, 14].includes(digits.length)) {
           return isValidGtinChecksum(digits) ? digits : "";
         }
 
-        // Se vier maior que 13 (ex.: EAN-13 + extensão), tenta extrair um EAN-13 válido
         if (digits.length > 13) {
           for (let i = 0; i <= digits.length - 13; i++) {
             const slice13 = digits.slice(i, i + 13);
@@ -205,18 +221,18 @@
         return digits.length >= 8 ? digits : "";
       }
 
-      function unlockOrientation() {
-        try {
-          if (screen.orientation && screen.orientation.unlock) {
-            screen.orientation.unlock();
-          }
-        } catch (e) {}
-      }
-
       function requestLandscapeOrientation() {
         try {
           if (screen.orientation && screen.orientation.lock) {
             screen.orientation.lock("landscape").catch(() => {});
+          }
+        } catch (e) {}
+      }
+
+      function unlockOrientation() {
+        try {
+          if (screen.orientation && screen.orientation.unlock) {
+            screen.orientation.unlock();
           }
         } catch (e) {}
       }
@@ -226,9 +242,24 @@
         requestLandscapeOrientation();
       }
 
+      function stopQuaggaSafe() {
+        try {
+          if (window.Quagga) {
+            Quagga.stop();
+          }
+        } catch (e) {}
+        if (videoTrack) {
+          try {
+            videoTrack.stop();
+          } catch (e) {}
+          videoTrack = null;
+        }
+      }
+
       function returnToApp(code) {
         if (finished) return;
         finished = true;
+        stopQuaggaSafe();
         unlockOrientation();
 
         if (window.opener && code) {
@@ -262,9 +293,34 @@
         returnToApp(val);
       }
 
-      function handleCodeFound(decodedText) {
-        if (finished) return;
-        const validCode = normalizeAndValidateCode(decodedText);
+      function toggleTorch() {
+        if (!videoTrack || !videoTrack.applyConstraints) return;
+        torchOn = !torchOn;
+        videoTrack
+          .applyConstraints({ advanced: [{ torch: torchOn }] })
+          .then(() => {
+            torchBtn.classList.toggle("active", torchOn);
+          })
+          .catch(() => {
+            torchOn = !torchOn;
+            statusEl.textContent = "Lanterna indisponível neste aparelho.";
+          });
+      }
+
+      function onDetected(result) {
+        if (finished || !result || !result.codeResult) return;
+
+        // Filtra leituras de baixa confiança para reduzir erros
+        const decodedCodes = result.codeResult.decodedCodes || [];
+        const errors = decodedCodes
+          .filter((d) => typeof d.error === "number")
+          .map((d) => d.error);
+        if (errors.length) {
+          const avgError = errors.reduce((a, b) => a + b, 0) / errors.length;
+          if (avgError > 0.25) return;
+        }
+
+        const validCode = normalizeAndValidateCode(result.codeResult.code);
         if (!validCode) return;
 
         if (validCode === candidateCode) {
@@ -274,95 +330,87 @@
           candidateHits = 1;
         }
 
-        // Exige 2 leituras iguais para evitar código parcial ou trocado
         if (candidateHits < 2) return;
 
         if (navigator.vibrate) navigator.vibrate(100);
         statusEl.textContent = "Código confirmado: " + validCode;
-        qr.stop()
-          .catch(() => {})
-          .finally(() => returnToApp(validCode));
+        returnToApp(validCode);
       }
-
-      const qr = new Html5Qrcode("reader", {
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-        verbose: false,
-      });
-
-      const formats =
-        typeof Html5QrcodeSupportedFormats !== "undefined"
-          ? [
-              Html5QrcodeSupportedFormats.EAN_13,
-              Html5QrcodeSupportedFormats.EAN_8,
-              Html5QrcodeSupportedFormats.UPC_A,
-              Html5QrcodeSupportedFormats.UPC_E,
-              Html5QrcodeSupportedFormats.CODE_128,
-            ]
-          : undefined;
-
-      function toggleTorch() {
-        if (!qr || !qr.isScanning) return;
-        torchOn = !torchOn;
-        qr.applyVideoConstraints({
-          advanced: [{ torch: torchOn }],
-        })
-          .then(() => {
-            torchBtn.classList.toggle("active", torchOn);
-          })
-          .catch(() => {
-            torchOn = !torchOn;
-            statusEl.textContent = "Lanterna não suportada nesta câmera.";
-          });
-      }
-
-      const cameraConfig = { facingMode: "environment" };
-
-      const scanConfig = {
-        fps: 20,
-        aspectRatio: 16 / 9,
-        qrbox: (viewfinderWidth, viewfinderHeight) => {
-          const w = Math.floor(viewfinderWidth * 0.92);
-          const h = Math.floor(viewfinderHeight * 0.65);
-          return { width: Math.max(240, w), height: Math.max(120, h) };
-        },
-        videoConstraints: {
-          facingMode: "environment",
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        formatsToSupport: formats,
-      };
 
       requestLandscapeOrientation();
 
-      qr.start(
-        cameraConfig,
-        scanConfig,
-        (decodedText) => handleCodeFound(decodedText),
-        () => {},
-      )
-        .then(() => {
-          requestLandscapeOrientation();
-          statusEl.textContent =
-            "Alinhe todas as barras na horizontal (10–15 cm) sem reflexo.";
-
-          try {
-            qr.applyVideoConstraints({
-              focusMode: "continuous",
-            }).catch(() => {});
-            const caps = qr.getRunningTrackCapabilities
-              ? qr.getRunningTrackCapabilities()
-              : {};
-            if (caps && caps.torch) {
-              torchBtn.style.display = "inline-block";
+      if (!window.Quagga) {
+        statusEl.textContent =
+          "Não foi possível carregar o Quagga2. Verifique a conexão com a internet.";
+      } else {
+        Quagga.init(
+          {
+            inputStream: {
+              type: "LiveStream",
+              target: document.querySelector("#scannerStage"),
+              constraints: {
+                facingMode: "environment",
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+              area: {
+                top: "25%",
+                right: "8%",
+                left: "8%",
+                bottom: "25%",
+              },
+            },
+            locator: {
+              patchSize: "medium",
+              halfSample: true,
+            },
+            numOfWorkers: navigator.hardwareConcurrency
+              ? Math.min(4, Math.max(1, navigator.hardwareConcurrency - 1))
+              : 2,
+            frequency: 12,
+            decoder: {
+              readers: [
+                "ean_reader",
+                "ean_8_reader",
+                "upc_reader",
+                "upc_e_reader",
+              ],
+            },
+            locate: true,
+          },
+          function (err) {
+            if (err) {
+              statusEl.textContent =
+                "Erro ao iniciar câmera: " + (err.message || err);
+              return;
             }
-          } catch (e) {}
-        })
-        .catch((err) => {
-          statusEl.textContent =
-            "Erro ao abrir câmera: " +
-            (err && err.message ? err.message : err);
-        });
+            Quagga.start();
+            statusEl.textContent =
+              "Centralize o código de barras dentro da área tracejada (10–15 cm).";
+
+            try {
+              const stream = Quagga.CameraAccess.getActiveStream();
+              const tracks = stream ? stream.getVideoTracks() : [];
+              if (tracks && tracks.length) {
+                videoTrack = tracks[0];
+                if (videoTrack.applyConstraints) {
+                  videoTrack
+                    .applyConstraints({ focusMode: "continuous" })
+                    .catch(() => {});
+                }
+                const caps = videoTrack.getCapabilities
+                  ? videoTrack.getCapabilities()
+                  : {};
+                if (caps && caps.torch) {
+                  torchBtn.style.display = "inline-block";
+                }
+              }
+            } catch (e) {}
+          },
+        );
+
+        Quagga.onDetected(onDetected);
+      }
     </script>
   </body>
 </html>

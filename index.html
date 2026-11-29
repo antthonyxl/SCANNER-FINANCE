@@ -234,11 +234,8 @@
           });
       }
 
-      const cameraConfig = {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      };
+      // 1 chave obrigatória no primeiro argumento de qr.start()
+      const cameraConfig = { facingMode: "environment" };
 
       const scanConfig = {
         fps: 15,
@@ -246,6 +243,11 @@
           const w = Math.min(360, Math.floor(viewfinderWidth * 0.88));
           const h = Math.min(180, Math.floor(viewfinderHeight * 0.45));
           return { width: Math.max(180, w), height: Math.max(90, h) };
+        },
+        videoConstraints: {
+          facingMode: "environment",
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
         },
         formatsToSupport: formats,
       };
@@ -261,7 +263,6 @@
             "Aproxime o código de barras (10 a 15 cm) com boa luz e evite reflexos.";
           startNativeDetectorLoop();
 
-          // Tenta ativar foco contínuo e exibe lanterna se disponível
           try {
             qr.applyVideoConstraints({
               focusMode: "continuous",

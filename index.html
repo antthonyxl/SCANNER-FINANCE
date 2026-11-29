@@ -2,11 +2,16 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
     <title>Scanner - FinanceFlow</title>
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
     <style>
-      * { box-sizing: border-box; }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
         background: #0b0f19;
@@ -20,9 +25,20 @@
         padding: 20px;
         text-align: center;
       }
-      .brand { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
-      .brand span { color: #9e9eff; }
-      p { margin: 0 0 18px; font-size: 14px; color: #94a3b8; max-width: 360px; }
+      .brand {
+        font-size: 22px;
+        font-weight: 700;
+        margin-bottom: 6px;
+      }
+      .brand span {
+        color: #9e9eff;
+      }
+      p {
+        margin: 0 0 18px;
+        font-size: 14px;
+        color: #94a3b8;
+        max-width: 360px;
+      }
       #reader {
         width: 100%;
         max-width: 380px;
@@ -61,7 +77,10 @@
 
         if (window.opener && code) {
           try {
-            window.opener.postMessage({ type: "FF_BARCODE_SCANNED", code }, "*");
+            window.opener.postMessage(
+              { type: "FF_BARCODE_SCANNED", code },
+              "*",
+            );
             window.close();
             return;
           } catch (e) {}
@@ -81,34 +100,43 @@
         verbose: false,
       });
 
-      const formats = typeof Html5QrcodeSupportedFormats !== "undefined"
-        ? [
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.UPC_A,
-            Html5QrcodeSupportedFormats.UPC_E,
-            Html5QrcodeSupportedFormats.CODE_128,
-          ]
-        : undefined;
+      const formats =
+        typeof Html5QrcodeSupportedFormats !== "undefined"
+          ? [
+              Html5QrcodeSupportedFormats.EAN_13,
+              Html5QrcodeSupportedFormats.EAN_8,
+              Html5QrcodeSupportedFormats.UPC_A,
+              Html5QrcodeSupportedFormats.UPC_E,
+              Html5QrcodeSupportedFormats.CODE_128,
+            ]
+          : undefined;
 
       qr.start(
         { facingMode: "environment" },
-        { fps: 15, qrbox: { width: 260, height: 130 }, formatsToSupport: formats },
+        {
+          fps: 15,
+          qrbox: { width: 260, height: 130 },
+          formatsToSupport: formats,
+        },
         (decodedText) => {
           const clean = String(decodedText || "").replace(/\D/g, "");
           if (!clean) return;
           if (navigator.vibrate) navigator.vibrate(100);
           statusEl.textContent = "Código lido: " + clean;
-          qr.stop().catch(() => {}).finally(() => returnToApp(clean));
+          qr.stop()
+            .catch(() => {})
+            .finally(() => returnToApp(clean));
         },
-        () => {}
+        () => {},
       )
-      .then(() => {
-        statusEl.textContent = "Aponte a câmera para o código de barras.";
-      })
-      .catch((err) => {
-        statusEl.textContent = "Erro ao abrir câmera: " + (err && err.message ? err.message : err);
-      });
+        .then(() => {
+          statusEl.textContent = "Aponte a câmera para o código de barras.";
+        })
+        .catch((err) => {
+          statusEl.textContent =
+            "Erro ao abrir câmera: " +
+            (err && err.message ? err.message : err);
+        });
     </script>
   </body>
 </html>

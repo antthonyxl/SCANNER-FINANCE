@@ -22,7 +22,7 @@
         align-items: center;
         justify-content: center;
         min-height: 100dvh;
-        padding: 20px;
+        padding: 18px;
         text-align: center;
       }
       .brand {
@@ -34,46 +34,108 @@
         color: #9e9eff;
       }
       p {
-        margin: 0 0 18px;
-        font-size: 14px;
+        margin: 0 0 14px;
+        font-size: 13px;
         color: #94a3b8;
-        max-width: 360px;
+        max-width: 400px;
+        line-height: 1.45;
       }
       #reader {
         width: 100%;
-        max-width: 380px;
+        max-width: 420px;
         border-radius: 16px;
         overflow: hidden;
         background: #111827;
         border: 2px solid #5b5bf7;
       }
+      #reader video {
+        object-fit: cover;
+        border-radius: 14px;
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 16px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
       button {
-        margin-top: 20px;
-        padding: 12px 22px;
+        padding: 11px 18px;
         border: 0;
         border-radius: 10px;
-        background: #334155;
-        color: #fff;
         font: 600 14px inherit;
         cursor: pointer;
+        color: #fff;
+      }
+      .btn-torch {
+        background: #1e293b;
+        border: 1px solid #475569;
+      }
+      .btn-torch.active {
+        background: #f59e0b;
+        color: #0b0f19;
+      }
+      .btn-cancel {
+        background: #334155;
+      }
+      .manual-box {
+        margin-top: 16px;
+        display: flex;
+        gap: 8px;
+        width: 100%;
+        max-width: 420px;
+      }
+      .manual-box input {
+        flex: 1;
+        padding: 10px 12px;
+        border-radius: 9px;
+        border: 1px solid #334155;
+        background: #111827;
+        color: #fff;
+        font: inherit;
+      }
+      .manual-box button {
+        margin: 0;
+        background: #5b5bf7;
+        padding: 10px 16px;
       }
     </style>
   </head>
   <body>
     <div class="brand">◒ <span>Finance</span>Flow</div>
-    <p id="status">Iniciando câmera traseira em modo scanner…</p>
+    <p id="status">Iniciando câmera em alta definição…</p>
     <div id="reader"></div>
-    <button type="button" onclick="returnToApp('')">Cancelar</button>
+
+    <div class="actions">
+      <button id="torchBtn" type="button" class="btn-torch" onclick="toggleTorch()" style="display:none;">
+        🔦 Lanterna
+      </button>
+      <button type="button" class="btn-cancel" onclick="returnToApp('')">
+        Cancelar
+      </button>
+    </div>
+
+    <div class="manual-box">
+      <input id="manualEan" type="text" inputmode="numeric" placeholder="Ou digite o código EAN manualmente" />
+      <button type="button" onclick="submitManual()">OK</button>
+    </div>
 
     <script>
       const params = new URLSearchParams(location.search);
       const returnUrl = params.get("return") || "";
       const statusEl = document.getElementById("status");
+      const torchBtn = document.getElementById("torchBtn");
       let finished = false;
+      let torchOn = false;
+      let nativeDetectorTimer = null;
 
       function returnToApp(code) {
         if (finished) return;
         finished = true;
+        if (nativeDetectorTimer) {
+          clearInterval(nativeDetectorTimer);
+          nativeDetectorTimer = null;
+        }
 
         if (window.opener && code) {
           try {
@@ -95,6 +157,26 @@
         }
       }
 
+      function submitManual() {
+        const val = String(document.getElementById("manualEan").value || "").replace(/\D/g, "");
+        if (val.length < 4) {
+          statusEl.textContent = "Digite um código de barras válido.";
+          return;
+        }
+        returnToApp(val);
+      }
+
+      function handleCodeFound(decodedText) {
+        if (finished) return;
+        const clean = String(decodedText || "").replace(/\D/g, "");
+        if (clean.length < 4) return;
+        if (navigator.vibrate) navigator.vibrate(100);
+        statusEl.textContent = "Código lido: " + clean;
+        qr.stop()
+          .catch(() => {})
+          .finally(() => returnToApp(clean));
+      }
+
       const qr = new Html5Qrcode("reader", {
         experimentalFeatures: { useBarCodeDetectorIfSupported: true },
         verbose: false,
@@ -108,29 +190,87 @@
               Html5QrcodeSupportedFormats.UPC_A,
               Html5QrcodeSupportedFormats.UPC_E,
               Html5QrcodeSupportedFormats.CODE_128,
+              Html5QrcodeSupportedFormats.CODE_39,
+              Html5QrcodeSupportedFormats.ITF,
             ]
           : undefined;
 
+      function startNativeDetectorLoop() {
+        if (!("BarcodeDetector" in window)) return;
+        let detector = null;
+        try {
+          detector = new BarcodeDetector({
+            formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf"],
+          });
+        } catch (e) {
+          return;
+        }
+
+        nativeDetectorTimer = setInterval(async () => {
+          if (finished) return;
+          const video = document.querySelector("#reader video");
+          if (!video || video.readyState < 2 || video.videoWidth === 0) return;
+          try {
+            const barcodes = await detector.detect(video);
+            if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
+              handleCodeFound(barcodes[0].rawValue);
+            }
+          } catch (e) {}
+        }, 200);
+      }
+
+      function toggleTorch() {
+        if (!qr || !qr.isScanning) return;
+        torchOn = !torchOn;
+        qr.applyVideoConstraints({
+          advanced: [{ torch: torchOn }],
+        })
+          .then(() => {
+            torchBtn.classList.toggle("active", torchOn);
+          })
+          .catch(() => {
+            torchOn = !torchOn;
+            statusEl.textContent = "Lanterna não suportada nesta câmera.";
+          });
+      }
+
+      const cameraConfig = {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      };
+
+      const scanConfig = {
+        fps: 15,
+        qrbox: (viewfinderWidth, viewfinderHeight) => {
+          const w = Math.min(360, Math.floor(viewfinderWidth * 0.88));
+          const h = Math.min(180, Math.floor(viewfinderHeight * 0.45));
+          return { width: Math.max(180, w), height: Math.max(90, h) };
+        },
+        formatsToSupport: formats,
+      };
+
       qr.start(
-        { facingMode: "environment" },
-        {
-          fps: 15,
-          qrbox: { width: 260, height: 130 },
-          formatsToSupport: formats,
-        },
-        (decodedText) => {
-          const clean = String(decodedText || "").replace(/\D/g, "");
-          if (!clean) return;
-          if (navigator.vibrate) navigator.vibrate(100);
-          statusEl.textContent = "Código lido: " + clean;
-          qr.stop()
-            .catch(() => {})
-            .finally(() => returnToApp(clean));
-        },
+        cameraConfig,
+        scanConfig,
+        (decodedText) => handleCodeFound(decodedText),
         () => {},
       )
         .then(() => {
-          statusEl.textContent = "Aponte a câmera para o código de barras.";
+          statusEl.textContent =
+            "Aproxime o código de barras (10 a 15 cm) com boa luz e evite reflexos.";
+          startNativeDetectorLoop();
+
+          // Tenta ativar foco contínuo e exibe lanterna se disponível
+          try {
+            qr.applyVideoConstraints({
+              focusMode: "continuous",
+            }).catch(() => {});
+            const caps = qr.getRunningTrackCapabilities ? qr.getRunningTrackCapabilities() : {};
+            if (caps && caps.torch) {
+              torchBtn.style.display = "inline-block";
+            }
+          } catch (e) {}
         })
         .catch((err) => {
           statusEl.textContent =
